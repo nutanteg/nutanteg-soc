@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nutanteg SOC — Mini-SOAR & NIDS Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      const savedTheme = localStorage.getItem('nutanteg_theme') || 'dark';
+      document.documentElement.classList.toggle('dark', savedTheme === 'dark');
+    })();
+
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+          },
+          boxShadow: {
+            'card-light': '0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04)',
+            'card-dark': '0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.25)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    html { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
+    .soc-bg {
+      background-color: #f8fafc;
+      background-image:
+        radial-gradient(circle at 12% 0%, rgba(14, 165, 233, 0.08), transparent 38%),
+        radial-gradient(circle at 88% 0%, rgba(99, 102, 241, 0.07), transparent 36%);
+    }
+    .dark .soc-bg {
+      background-color: #050914;
+      background-image:
+        radial-gradient(circle at 14% 0%, rgba(14, 165, 233, 0.11), transparent 40%),
+        radial-gradient(circle at 88% 0%, rgba(244, 63, 94, 0.07), transparent 35%);
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.6); }
+    .leaflet-container { background: #e2e8f0; font-family: 'Inter', sans-serif; z-index: 1; }
+    .dark .leaflet-container { background: #0b1220; }
+    .dark .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(80%); }
+    .dark .leaflet-control-attribution { background: rgba(13, 21, 38, 0.85) !important; color: #94a3b8 !important; }
+    .dark .leaflet-control-attribution a { color: #38bdf8 !important; }
+    @keyframes pulseRow {
+      0% { background-color: rgba(14, 165, 233, 0.20); }
+      100% { background-color: transparent; }
+    }
+    .row-flash { animation: pulseRow 1.5s ease-out; }
+  </style>
+</head>
+<body class="soc-bg text-slate-900 dark:text-slate-100 min-h-screen antialiased transition-colors duration-200 selection:bg-sky-500/30">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 border-b border-slate-200/90 dark:border-slate-800/90 bg-white/85 dark:bg-[#0a1120]/85 backdrop-blur-xl">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+
+      <!-- Left: Brand + Telemetry Pills -->
+      <div class="flex items-center gap-3.5 min-w-0">
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20 ring-1 ring-white/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 12.25L11.25 14l3.5-3.75" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white leading-none">
+                nutanteg
+              </h1>
+              <span class="px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                SOC
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block" data-i18n="brandSubtitle">
+              Mini-SOAR &amp; NIDS Command Center
+            </p>
+          </div>
+        </div>
+
+        <div class="hidden md:block h-6 w-px bg-slate-200 dark:bg-slate-800"></div>
+
+        <!-- Status Badges -->
+        <div class="flex items-center gap-2">
+          <span id="systemModeBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+            <span id="systemModeDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+            <span id="systemModeText">Connecting...</span>
+          </span>
+
+          <span id="dryRunBadge" class="hidden xl:inline-flex items-center px-2 py-1 rounded-full text-[11px] font-mono font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+            DRY-RUN
+          </span>
+
+          <span id="wsBadge" class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+            <span id="wsDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="wsText">WS Live</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Right: Language, Theme, Auth, Auto-Block, Simulate -->
+      <div class="flex items-center gap-2 sm:gap-2.5">
+        <!-- Language Switcher (EN / TR) -->
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80" role="group" aria-label="Language">
+          <button type="button" data-lang="en" class="lang-btn px-2 py-1 text-[11px] font-bold rounded-md transition">EN</button>
+          <button type="button" data-lang="tr" class="lang-btn px-2 py-1 text-[11px] font-bold rounded-md transition">TR</button>
+        </div>
+
+        <!-- Light / Dark Theme Toggle -->
+        <button id="themeToggleBtn" type="button"
+          class="w-9 h-9 rounded-lg inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 transition"
+          title="Toggle Light/Dark Mode" aria-label="Toggle Theme">
+          <svg class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364 6.364l-1.414-1.414M7.05 7.05L5.636 5.636m12.728 0l-1.414 1.414M7.05 16.95l-1.414 1.414M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg class="w-4 h-4 block dark:hidden text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+
+        <!-- Auth Button -->
+        <button id="authBtn" type="button"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/90 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/80 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+          </svg>
+          <span id="authBtnText" data-i18n="signIn">Sign In</span>
+        </button>
+
+        <!-- Auto-Block Switch -->
+        <label class="flex items-center gap-2 cursor-pointer select-none bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 px-2.5 py-1.5 rounded-lg hover:border-sky-500/40 transition">
+          <span class="text-xs font-semibold text-slate-700 dark:text-slate-200" data-i18n="autoBlock">Auto-Block</span>
+          <div class="relative">
+            <input type="checkbox" id="autoBlockToggle" class="sr-only peer" />
+            <div class="w-9 h-5 bg-slate-300 dark:bg-slate-700 rounded-full peer peer-checked:bg-rose-500 transition-colors"></div>
+            <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4 shadow-sm"></div>
+          </div>
+        </label>
+
+        <!-- Simulate Attack Button -->
+        <button id="simulateBtn" type="button"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-md shadow-sky-600/20 active:scale-[0.98] transition disabled:opacity-50 disabled:cursor-not-allowed">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span class="hidden sm:inline" data-i18n="simulateAttack">Simulate Attack</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Executive KPI Strip (4 Cards) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark hover:border-sky-400/60 dark:hover:border-sky-500/40 transition">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400" data-i18n="kpiAnalyzed">Packets &amp; Logs Analyzed</p>
+            <p id="kpiTotalAnalyzed" class="text-3xl font-extrabold font-mono text-slate-900 dark:text-white mt-2 tracking-tight">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center border border-sky-500/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </div>
+        </div>
+        <p id="kpiBreakdown" class="text-xs text-slate-500 dark:text-slate-400 mt-3 font-mono">0 logs &middot; 0 packets</p>
+      </div>
+
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark hover:border-rose-400/60 dark:hover:border-rose-500/40 transition">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400" data-i18n="kpiActiveThreats">Active Threats (Crit/High)</p>
+            <p id="kpiActiveThreats" class="text-3xl font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-2 tracking-tight">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z" />
+            </svg>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-3" data-i18n="kpiActiveThreatsSub">Critical &amp; High severity alerts</p>
+      </div>
+
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark hover:border-amber-400/60 dark:hover:border-amber-500/40 transition">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400" data-i18n="kpiBlockedIps">Blocked IPs</p>
+            <p id="kpiBlockedIps" class="text-3xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-2 tracking-tight">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 11-12.728 12.728 9 9 0 0112.728-12.728zM6.343 6.343l11.314 11.314" />
+            </svg>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-3" data-i18n="kpiBlockedIpsSub">Active firewall containment rules</p>
+      </div>
+
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark hover:border-indigo-400/60 dark:hover:border-indigo-500/40 transition">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400" data-i18n="kpiTopAttack">Top Attack Vector</p>
+            <p id="kpiTopAttack" class="text-xl font-bold text-indigo-600 dark:text-indigo-300 mt-3 truncate">None</p>
+          </div>
+          <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-500/20">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+            </svg>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-3.5" data-i18n="kpiTopAttackSub">Most frequently detected threat</p>
+      </div>
+    </section>
+
+    <!-- GeoIP Attack Map + Charts Row -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <!-- Leaflet Global Threat Map -->
+      <div class="lg:col-span-2 bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="mapTitle">Global Threat Origins (GeoIP &amp; Threat Intel)</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="mapSub">Live geolocation &amp; IP reputation mapping of detected attackers</p>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-full">
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+            <span id="mapMarkerCount">0</span> <span data-i18n="originsUnit">origins</span>
+          </span>
+        </div>
+        <div id="threatMap" class="h-64 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800"></div>
+      </div>
+
+      <!-- Doughnut Chart -->
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark">
+        <div class="mb-3">
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="chartDistTitle">Attack Distribution</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="chartDistSub">Breakdown by threat classification</p>
+        </div>
+        <div class="h-64 flex items-center justify-center">
+          <canvas id="distributionChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Timeline Chart -->
+    <section class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="chartTimelineTitle">Attack Intensity Over Time</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="chartTimelineSub">Real-time alerts per minute (UTC)</p>
+        </div>
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full">
+          <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
+          <span data-i18n="liveStream">LIVE STREAM</span>
+        </span>
+      </div>
+      <div class="h-52">
+        <canvas id="timelineChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Live Alert Feed (with MITRE, GeoIP/Reputation, TTL selector, Export CSV/JSON) -->
+    <section class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-card-light dark:shadow-card-dark overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200/90 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <span class="relative flex h-2.5 w-2.5">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+            </span>
+            <span data-i18n="liveAlertFeed">Live Alert Feed</span>
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="liveAlertFeedSub">
+            Real-time IPS / SIEM, Web &amp; NIDS events enriched with MITRE ATT&amp;CK and Threat Intel
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
+            </svg>
+            <input id="alertSearch" type="text" data-i18n-placeholder="searchPlaceholder" placeholder="Filter IP, MITRE, attack..."
+              class="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:border-sky-500 w-44 sm:w-52 transition" />
+          </div>
+
+          <select id="severityFilter"
+            class="bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-xs font-medium text-slate-700 dark:text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500">
+            <option value="ALL" data-i18n="filterAll">All Severities</option>
+            <option value="CRITICAL" data-i18n="sevCritical">Critical</option>
+            <option value="HIGH" data-i18n="sevHigh">High</option>
+            <option value="MEDIUM" data-i18n="sevMedium">Medium</option>
+            <option value="LOW" data-i18n="sevLow">Low</option>
+          </select>
+
+          <select id="banTtlSelect" title="Ban Duration (TTL)"
+            class="bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-xs font-mono font-medium text-slate-700 dark:text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500">
+            <option value="60" data-i18n="ttl1h">TTL: 1h</option>
+            <option value="15" data-i18n="ttl15m">TTL: 15m</option>
+            <option value="1440" data-i18n="ttl24h">TTL: 24h</option>
+            <option value="0" data-i18n="ttlPerm">Permanent</option>
+          </select>
+
+          <button id="exportCsvBtn" type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition">
+            CSV
+          </button>
+          <button id="exportJsonBtn" type="button"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition">
+            JSON
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto max-h-[420px] custom-scroll">
+        <table class="w-full text-left border-collapse">
+          <thead class="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/90 dark:border-slate-800">
+            <tr>
+              <th class="py-3 px-4" data-i18n="colTimestamp">Timestamp</th>
+              <th class="py-3 px-4" data-i18n="colAttackType">Attack / MITRE</th>
+              <th class="py-3 px-4" data-i18n="colSourceIp">Source IP &amp; Origin</th>
+              <th class="py-3 px-4" data-i18n="colTarget">Target / Service</th>
+              <th class="py-3 px-4" data-i18n="colRisk">Risk</th>
+              <th class="py-3 px-4 text-right" data-i18n="colAction">Action</th>
+            </tr>
+          </thead>
+          <tbody id="alertTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+            <tr><td colspan="6" class="py-12 text-center text-slate-500 dark:text-slate-400">Loading telemetry...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Bottom Grid: SOC Operations Center (Tabbed) + Offline File Analyzer -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+      <!-- Tabbed SOC Management Panel (2 cols) -->
+      <div class="lg:col-span-2 bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-card-light dark:shadow-card-dark overflow-hidden flex flex-col">
+        <!-- Tab Headers -->
+        <div class="px-4 pt-3 border-b border-slate-200/90 dark:border-slate-800 flex flex-wrap items-center gap-1">
+          <button type="button" data-tab="blocked" class="soc-tab px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition" data-i18n="tabBlocked">Blocked IPs</button>
+          <button type="button" data-tab="whitelist" class="soc-tab px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition" data-i18n="tabWhitelist">IP Whitelist</button>
+          <button type="button" data-tab="audit" class="soc-tab px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition" data-i18n="tabAudit">Audit Log</button>
+          <button type="button" data-tab="discord" class="soc-tab px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition" data-i18n="tabDiscord">Discord SOAR</button>
+        </div>
+
+        <!-- Tab 1: Blocked IPs -->
+        <div id="tabPanel-blocked" class="tab-panel overflow-y-auto max-h-80 custom-scroll flex-1">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50/95 dark:bg-slate-900/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/90 dark:border-slate-800">
+              <tr>
+                <th class="py-2.5 px-5" data-i18n="colIpAddress">IP Address</th>
+                <th class="py-2.5 px-4" data-i18n="colReasonMode">Reason / TTL</th>
+                <th class="py-2.5 px-5 text-right" data-i18n="colAction">Action</th>
+              </tr>
+            </thead>
+            <tbody id="blockedTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2: IP Whitelist -->
+        <div id="tabPanel-whitelist" class="tab-panel hidden p-4 space-y-4">
+          <form id="whitelistForm" class="flex flex-wrap items-center gap-2">
+            <input id="whitelistIpInput" type="text" required placeholder="e.g. 10.0.0.1"
+              class="px-3 py-1.5 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-sky-500 w-44" />
+            <input id="whitelistNoteInput" type="text" data-i18n-placeholder="whitelistNotePlaceholder" placeholder="Description (e.g. Admin VPN)"
+              class="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            <button type="submit"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition" data-i18n="addWhitelistBtn">
+              Add Trusted IP
+            </button>
+          </form>
+          <div class="overflow-y-auto max-h-56 custom-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead class="sticky top-0 bg-slate-50 dark:bg-slate-900 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="py-2 px-4" data-i18n="colIpAddress">IP Address</th>
+                  <th class="py-2 px-4" data-i18n="colNote">Note</th>
+                  <th class="py-2 px-4 text-right" data-i18n="colAction">Action</th>
+                </tr>
+              </thead>
+              <tbody id="whitelistTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 3: Audit Log -->
+        <div id="tabPanel-audit" class="tab-panel hidden overflow-y-auto max-h-80 custom-scroll">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50/95 dark:bg-slate-900/95 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/90 dark:border-slate-800">
+              <tr>
+                <th class="py-2.5 px-4" data-i18n="colTimestamp">Timestamp</th>
+                <th class="py-2.5 px-4" data-i18n="colActor">Actor</th>
+                <th class="py-2.5 px-4" data-i18n="colAction">Action</th>
+                <th class="py-2.5 px-4" data-i18n="colDetails">Details</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 4: Discord SOAR Webhook -->
+        <div id="tabPanel-discord" class="tab-panel hidden p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="discordTitle">Discord Critical Alert Webhook</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="discordSub">Automatically posts rich embeds to Discord when CRITICAL alerts trigger.</p>
+            </div>
+            <span id="discordStatusPill" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+              Not Configured
+            </span>
+          </div>
+          <form id="discordForm" class="space-y-3">
+            <input id="discordWebhookInput" type="url" placeholder="https://discord.com/api/webhooks/..."
+              class="w-full px-3.5 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500" />
+            <div class="flex items-center gap-2">
+              <button type="submit" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition" data-i18n="saveWebhookBtn">
+                Save Webhook
+              </button>
+              <button id="testDiscordBtn" type="button" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition" data-i18n="testWebhookBtn">
+                Send Test Alert
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Offline File Upload Analyzer (1 col) -->
+      <div class="bg-white dark:bg-[#0d1526] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-card-light dark:shadow-card-dark flex flex-col justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white" data-i18n="uploadTitle">Offline PCAP &amp; Log Analyzer</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="uploadSub">
+            Upload .pcap, .pcapng, auth.log, or Nginx/Apache access.log files
+          </p>
+        </div>
+
+        <div id="dropZone"
+          class="mt-4 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/70 dark:bg-slate-900/50 group">
+          <input type="file" id="fileInput" accept=".pcap,.pcapng,.cap,.log,.txt" class="hidden" />
+          <div class="w-11 h-11 mx-auto rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 mb-3 group-hover:scale-105 transition-transform">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+          </div>
+          <p class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100" data-i18n="dropZonePrompt">
+            Drag &amp; drop a file here, or click to browse
+          </p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1" data-i18n="dropZoneHint">
+            Supports auth logs, web logs &amp; PCAP captures (max 25 MB)
+          </p>
+        </div>
+
+        <div id="uploadResult" class="hidden mt-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-xs"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- JWT Login Modal -->
+  <div id="loginModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-white dark:bg-[#0d1526] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="loginTitle">SOC Analyst Sign In</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5" data-i18n="loginSub">Authenticate to execute firewall &amp; SOAR actions</p>
+        </div>
+        <button id="closeLoginModal" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none">&times;</button>
+      </div>
+      <form id="loginForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1" data-i18n="usernameLabel">Username</label>
+          <input id="loginUsername" type="text" value="admin" required
+            class="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-sky-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1" data-i18n="passwordLabel">Password</label>
+          <input id="loginPassword" type="password" value="nutanteg2026" required
+            class="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-sky-500" />
+        </div>
+        <p id="loginError" class="hidden text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 px-3 py-2 rounded-lg"></p>
+        <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-900/70 px-2.5 py-1.5 rounded-lg">
+          Demo: admin / nutanteg2026
+        </p>
+        <button type="submit"
+          class="w-full py-2.5 rounded-lg text-xs font-bold bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-md transition" data-i18n="signIn">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
